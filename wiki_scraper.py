@@ -2,7 +2,9 @@ from bs4 import BeautifulSoup
 import requests
 import re
 import pandas as pd
-
+import string
+from collections import Counter
+import json
 headers = {
     "User-agent": "Python homework (piotr1wojtas@gmail.com)"
 }
@@ -61,8 +63,20 @@ class Scraper:
 
         return df
 
+    def give_count(self):
+        text = self.soup.get_text(separator=" ", strip=True)
+        text = re.sub(r"\[\d+\]", "", text)
+        text = re.sub(r"\s+([.,!?])", r"\1", text)
+        text = text.translate(str.maketrans("", "", string.punctuation))
 
-    #def give_count():
+        words = text.lower().split()
+
+        word_counts = Counter(words)
+
+        with open("word-counts.json", "w", encoding="utf-8") as f:
+            json.dump(word_counts, f, ensure_ascii=False, indent=2)
+
+        return word_counts
 
     #def analyze_freq():
 
