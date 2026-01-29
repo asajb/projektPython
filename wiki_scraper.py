@@ -5,6 +5,10 @@ import pandas as pd
 import string
 from collections import Counter
 import json
+from wordfreq import word_frequency
+import numpy as np
+import matplotlib.pyplot as plt
+
 headers = {
     "User-agent": "Python homework (piotr1wojtas@gmail.com)"
 }
@@ -78,7 +82,47 @@ class Scraper:
 
         return word_counts
 
-    #def analyze_freq():
+    def analyze_freq(self, top_n=20):
+        word_counts = self.give_count()
+        sum_words = sum(word_counts.values())
+
+        word_freqs = {}
+        for key, value in word_counts.items():
+            freq = value / sum_words
+            freq_in_language = word_frequency(key, 'en')
+            word_freqs[key] = [freq, freq_in_language]
+        
+        sorted_words = sorted(word_freqs.items(), key=lambda x: x[1][0], reverse=True)[:top_n]
+        words = [item[0] for item in sorted_words]
+        doc_freqs = [item[1][0] for item in sorted_words]
+        lang_freqs = [item[1][1] for item in sorted_words]
+        
+        # Create bar chart
+        barWidth = 0.3
+        r1 = np.arange(len(words))
+        r2 = [x + barWidth for x in r1]
+
+        plt.figure(figsize=(14, 6))
+        plt.bar(r1, doc_freqs, color='blue', width=barWidth, edgecolor='grey', label='Frequency in Document')
+        plt.bar(r2, lang_freqs, color='red', width=barWidth, edgecolor='grey', label='Frequency in English')
+            
+        plt.xlabel('Words', fontweight='bold')
+        plt.xticks([r + barWidth/2 for r in range(len(words))], words, rotation=45, ha='right')
+        plt.ylabel('Frequency')
+        plt.title(f'Top {top_n} Word Frequencies: Document vs English Language')
+        plt.legend()
+        plt.tight_layout()
+        
+        # Save the plot
+        plt.savefig(f'{self.phrase}_frequency_plot.png', dpi=300, bbox_inches='tight')
+        plt.savefig(f'{self.phrase}_frequency_plot.pdf', bbox_inches='tight')
+        
+        plt.show()
+        
+        return word_freqs
+        
+
+
 
 url = "https://bulbapedia.bulbagarden.net/wiki/"
 
@@ -86,7 +130,10 @@ def main():
     #scraper = Scraper(url, "Team Rocket", False)
     #print(scraper.give_summary("Team Rocket"))
 
-    scraper = Scraper(url, "Type", False)
-    scraper.give_table(1, True)
+    #scraper = Scraper(url, "Type", False)
+    #scraper.give_table(1, True)
+
+    scraper = Scraper(url, "Team Rocket", False)
+    print(scraper.analyze_freq())
 
 main()
