@@ -8,6 +8,8 @@ import json
 from wordfreq import word_frequency
 import numpy as np
 import matplotlib.pyplot as plt
+from collections import deque
+import time
 
 headers = {
     "User-agent": "Python homework (piotr1wojtas@gmail.com)"
@@ -35,6 +37,7 @@ class Scraper:
             text = p.get_text(separator=" ", strip=True)
             if text:
                 text = re.sub(r"\s+([.,!?])", r"\1", text)
+                text = re.sub(r"\s+\)", ")", text)
                 return text
 
     def give_table(self, idx, first_row_is_header):
@@ -67,11 +70,13 @@ class Scraper:
 
         return df
 
-    def give_count(self):
-        text = self.soup.get_text(separator=" ", strip=True)
+    def give_count(self, soup):
+        text = soup.get_text(separator=" ", strip=True)
         text = re.sub(r"\[\d+\]", "", text)
         text = re.sub(r"\s+([.,!?])", r"\1", text)
         text = text.translate(str.maketrans("", "", string.punctuation))
+
+        print(text)
 
         words = text.lower().split()
 
@@ -82,58 +87,147 @@ class Scraper:
 
         return word_counts
 
-    def analyze_freq(self, top_n=20):
-        word_counts = self.give_count()
-        sum_words = sum(word_counts.values())
+    def analyze_freq(self, article=True, top_n=20, path=""):
+        if path == "":
+            path = f'{self.phrase}_frequency_plot'
 
-        word_freqs = {}
-        for key, value in word_counts.items():
-            freq = value / sum_words
-            freq_in_language = word_frequency(key, 'en')
-            word_freqs[key] = [freq, freq_in_language]
+        word_counts = self.give_count(self.soup)
         
-        sorted_words = sorted(word_freqs.items(), key=lambda x: x[1][0], reverse=True)[:top_n]
-        words = [item[0] for item in sorted_words]
-        doc_freqs = [item[1][0] for item in sorted_words]
-        lang_freqs = [item[1][1] for item in sorted_words]
-        
-        # Create bar chart
-        barWidth = 0.3
-        r1 = np.arange(len(words))
-        r2 = [x + barWidth for x in r1]
+        df = pd.DataFrame.from_dict(word_counts, orient='index', columns=['count'])
+        df.index.name = 'word'
 
-        plt.figure(figsize=(14, 6))
-        plt.bar(r1, doc_freqs, color='blue', width=barWidth, edgecolor='grey', label='Frequency in Document')
-        plt.bar(r2, lang_freqs, color='red', width=barWidth, edgecolor='grey', label='Frequency in English')
-            
-        plt.xlabel('Words', fontweight='bold')
-        plt.xticks([r + barWidth/2 for r in range(len(words))], words, rotation=45, ha='right')
-        plt.ylabel('Frequency')
-        plt.title(f'Top {top_n} Word Frequencies: Document vs English Language')
-        plt.legend()
+        df['doc_freq'] = df['count'] / df['count'].sum()
+        df['lang_freq'] = df.index.map(lambda w: word_frequency(w, 'en'))
+
+        df = df.reset_index()
+
+        sort_col = 'doc_freq' if article else 'lang_freq'
+        df_sorted = df.sort_values(by=sort_col, ascending=False).head(top_n)
+
+        #df_sorted[['word', 'doc_freq', 'lang_freq']].to_csv(f'{path}.csv', index=False)
+
+        print(df_sorted[['word', 'doc_freq', 'lang_freq']])
+
+        ax = df_sorted.plot(
+            x='word',
+            y=['doc_freq', 'lang_freq'],
+            kind="bar",
+            figsize=(14, 6),
+            color=['blue', 'red'],
+            width=0.3,
+            rot=45
+        )
+
+        ax.set_title(f'Top {top_n} Word Frequencies: Document vs English Language')
+        ax.set_xlabel('Words', fontweight='bold')
+        ax.set_ylabel('Frequency')
+        ax.legend(['Frequency in Document', 'Frequency in English'])
+        plt.xticks(ha='right')
         plt.tight_layout()
-        
-        # Save the plot
-        plt.savefig(f'{self.phrase}_frequency_plot.png', dpi=300, bbox_inches='tight')
-        plt.savefig(f'{self.phrase}_frequency_plot.pdf', bbox_inches='tight')
-        
+
+        plt.savefig(f'{path}.png', dpi=300, bbox_inches='tight')
+
         plt.show()
+
+        return df_sorted[['word', 'doc_freq', 'lang_freq']]
+
+    def soup_to_text(self, soup):
+        text = soup.get_text(separator=" ", strip=True)
+        text = re.sub(r"\[\d+\]", "", text)
+        text = re.sub(r"\s+([.,!?])", r"\1", text)
+        return text
+
+    def get_links(self, soup):
+        """Extract all valid wiki links from soup"""
+        links = []
+        for link in soup.find_all('a', href=True):
+            href = link['href']
+            # Check if link starts with /wiki/ (relative URL)
+            if href.startswith('/wiki/'):
+                # Skip special pages
+                if not any(x in href for x in [':', 'Special:', 'File:', 'Help:', 'Template:']):
+                    phrase = href.replace('/wiki/', '')
+                    links.append(phrase)
+        return links
+    
+    def count_depth(self, depth, wait=1):
+        articles = {}
+        soups = {}
+        counts = {}
+        depths = {}
+        visited = set()
+
+        articles[self.phrase] = self.soup_to_text(self.soup)
+        counts[self.phrase] = self.give_count(self.soup)
+        depths[self.phrase] = 0
+        soups[self.phrase] = self.soup
+        visited.add(self.phrase)
+
+        q = deque([self.phrase])
         
-        return word_freqs
+        while q:
+            u = q.popleft()
+            
+            current_phrase = u
+            current_soup = soups[current_phrase]
+            current_depth = depths[current_phrase]
+            
+            if current_depth >= depth:
+                continue
+            
+            print(f"Processing: {current_phrase} (depth: {current_depth})")
+            
+            links = self.get_links(current_soup)
+            
+            for link_phrase in links:
+                if link_phrase in visited:
+                    continue
+                
+                visited.add(link_phrase)
+                
+                try:
+                    time.sleep(wait)
+                    link_url = self.url + link_phrase
+                    link_soup = self.get_website(link_url)
+                    
+                    soups[link_phrase] = link_soup
+                    articles[link_phrase] = self.soup_to_text(link_soup)
+                    counts[link_phrase] = self.give_count(link_soup)
+                    depths[link_phrase] = current_depth + 1
+                    
+                    q.append(link_phrase)
+                    
+                    print(f"Added: {link_phrase}, count: {counts[link_phrase]}")
+                    
+                except Exception as e:
+                    print(f"Skipped {link_phrase}: {e}")
+                    continue
         
+        return {
+            'articles': articles,
+            'counts': counts,
+            'depths': depths
+        }
+    
 
 
-
+        
 url = "https://bulbapedia.bulbagarden.net/wiki/"
 
 def main():
     #scraper = Scraper(url, "Team Rocket", False)
-    #print(scraper.give_summary("Team Rocket"))
+    #print(scraper.give_summary())
 
     #scraper = Scraper(url, "Type", False)
     #scraper.give_table(1, True)
 
-    scraper = Scraper(url, "Team Rocket", False)
-    print(scraper.analyze_freq())
+    #scraper = Scraper(url, "Team Rocket", False)
+    #print(scraper.analyze_freq())
 
-main()
+    scraper = Scraper(url, "Pokémon Adventures volume 9", False)
+
+    word_count = scraper.give_count(scraper.soup)
+    pass
+
+if __name__ == "__main__":
+    main()
