@@ -21,7 +21,10 @@ class Scraper:
         self.use_local_html_file_instead = use_local_html_file_instead
 
         try:
-            self.soup = self.get_website(self.url + self.phrase)
+            if use_local_html_file_instead:
+                self.soup = self.get_website_from_file(use_local_html_file_instead)
+            else:
+                self.soup = self.get_website(self.url + self.phrase)
         except requests.exceptions.RequestException as e:
             print(f"Error fetching website: {e}")
             return
@@ -30,6 +33,11 @@ class Scraper:
         response = requests.get(url, headers=headers)
         response.raise_for_status()
         html_doc = response.text
+        return BeautifulSoup(html_doc, 'html.parser')
+    
+    def get_website_from_file(self, file_path):
+        with open(file_path, 'r', encoding='utf-8') as f:
+            html_doc = f.read()
         return BeautifulSoup(html_doc, 'html.parser')
     
     def give_summary(self):
@@ -150,6 +158,16 @@ class Scraper:
                     links.append(phrase)
         return links
     
+    def is_valid_wiki_article_link(self, href):
+        """Check if a link is a valid wiki article link"""
+        if not href:
+            return False
+        if not href.startswith('/wiki/'):
+            return False
+        if any(x in href for x in [':', 'Special:', 'File:', 'Help:', 'Template:']):
+            return False
+        return True
+    
     def count_depth(self, depth, wait=1):
         articles = {}
         soups = {}
@@ -224,9 +242,9 @@ def main():
     #scraper = Scraper(url, "Team Rocket", False)
     #print(scraper.analyze_freq())
 
-    scraper = Scraper(url, "Pokémon Adventures volume 9", False)
+    #scraper = Scraper(url, "Pokémon Adventures volume 9", False)
 
-    word_count = scraper.give_count(scraper.soup)
+    #word_count = scraper.give_count(scraper.soup)
     pass
 
 if __name__ == "__main__":
