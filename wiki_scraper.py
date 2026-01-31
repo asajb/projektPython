@@ -78,28 +78,26 @@ class Scraper:
 
         return df
 
-    def give_count(self, soup):
-        text = soup.get_text(separator=" ", strip=True)
-        text = re.sub(r"\[\d+\]", "", text)
-        text = re.sub(r"\s+([.,!?])", r"\1", text)
+    def give_count(self, soup, name="word-counts.json", save=True):
+        text = self.soup_to_text(soup)
         text = text.translate(str.maketrans("", "", string.punctuation))
 
-        print(text)
+        #print(text)
 
         words = text.lower().split()
 
         word_counts = Counter(words)
 
-        with open("word-counts.json", "w", encoding="utf-8") as f:
-            json.dump(word_counts, f, ensure_ascii=False, indent=2)
+
+        if save:
+            with open(name, "w", encoding="utf-8") as f:
+                json.dump(word_counts, f, ensure_ascii=False, indent=2)
 
         return word_counts
 
     def analyze_freq(self, article=True, top_n=20, path=""):
-        if path == "":
-            path = f'{self.phrase}_frequency_plot'
 
-        word_counts = self.give_count(self.soup)
+        word_counts = self.give_count(self.soup, save=False)
         
         df = pd.DataFrame.from_dict(word_counts, orient='index', columns=['count'])
         df.index.name = 'word'
@@ -133,7 +131,8 @@ class Scraper:
         plt.xticks(ha='right')
         plt.tight_layout()
 
-        plt.savefig(f'{path}.png', dpi=300, bbox_inches='tight')
+        if path:
+            plt.savefig(f'{path}.png', dpi=300, bbox_inches='tight')
 
         plt.show()
 
@@ -145,21 +144,7 @@ class Scraper:
         text = re.sub(r"\s+([.,!?])", r"\1", text)
         return text
 
-    def get_links(self, soup):
-        """Extract all valid wiki links from soup"""
-        links = []
-        for link in soup.find_all('a', href=True):
-            href = link['href']
-            # Check if link starts with /wiki/ (relative URL)
-            if href.startswith('/wiki/'):
-                # Skip special pages
-                if not any(x in href for x in [':', 'Special:', 'File:', 'Help:', 'Template:']):
-                    phrase = href.replace('/wiki/', '')
-                    links.append(phrase)
-        return links
-    
     def is_valid_wiki_article_link(self, href):
-        """Check if a link is a valid wiki article link"""
         if not href:
             return False
         if not href.startswith('/wiki/'):
@@ -168,28 +153,40 @@ class Scraper:
             return False
         return True
     
+    def get_links(self, soup):
+        links = []
+        for link in soup.find_all('a', href=True):
+            href = link['href']
+            if self.is_valid_wiki_article_link(href):
+                phrase = href.replace('/wiki/', '')
+                links.append(phrase)
+        return links
+    
     def count_depth(self, depth, wait=1):
-        articles = {}
-        soups = {}
         counts = {}
         depths = {}
         visited = set()
 
-        articles[self.phrase] = self.soup_to_text(self.soup)
-        counts[self.phrase] = self.give_count(self.soup)
+        counts[self.phrase] = self.give_count(self.soup, save=False)
         depths[self.phrase] = 0
-        soups[self.phrase] = self.soup
         visited.add(self.phrase)
 
         q = deque([self.phrase])
         
         while q:
+            time.sleep(wait)
+
             u = q.popleft()
             
             current_phrase = u
-            current_soup = soups[current_phrase]
             current_depth = depths[current_phrase]
-            
+
+            try:    
+                current_soup = self.get_website(self.url + current_phrase)
+                counts[current_phrase] = self.give_count(current_soup, save=False)
+            except Exception as e:
+                continue
+
             if current_depth >= depth:
                 continue
             
@@ -202,50 +199,133 @@ class Scraper:
                     continue
                 
                 visited.add(link_phrase)
-                
-                try:
-                    time.sleep(wait)
-                    link_url = self.url + link_phrase
-                    link_soup = self.get_website(link_url)
-                    
-                    soups[link_phrase] = link_soup
-                    articles[link_phrase] = self.soup_to_text(link_soup)
-                    counts[link_phrase] = self.give_count(link_soup)
-                    depths[link_phrase] = current_depth + 1
-                    
-                    q.append(link_phrase)
-                    
-                    print(f"Added: {link_phrase}, count: {counts[link_phrase]}")
-                    
-                except Exception as e:
-                    print(f"Skipped {link_phrase}: {e}")
-                    continue
-        
+                depths[link_phrase] = current_depth + 1
+                q.append(link_phrase)
+                #print(f"Added: {link_phrase}")
+
         return {
-            'articles': articles,
             'counts': counts,
             'depths': depths
         }
     
 
-
-        
 url = "https://bulbapedia.bulbagarden.net/wiki/"
 
 def main():
+    import argparse
+    
+    parser = argparse.ArgumentParser(description='Bulbapedia scraper tool')
+    
+    # --summary
+    parser.add_argument('--summary', type=str, help='Get summary of a Bulbapedia article')
+    
+    # --table
+    parser.add_argument('--table', type=str, help='Extract table from Bulbapedia article')
+    parser.add_argument('--number', type=int, help='Table index number (0-based)')
+    parser.add_argument('--first-row-is-header', action='store_true', help='Treat first row as header')
+    
+    # --count-words
+    parser.add_argument('--count-words', type=str, help='Count words in Bulbapedia article')
+    
+    # --analyze-relative-word-frequency
+    parser.add_argument('--analyze-relative-word-frequency', type=str,
+                        help='Analyze relative word frequency for given phrase')
+    parser.add_argument('--mode', type=str, choices=['article', 'language'], default='article',
+                        help='Mode: "article" or "language"')
+    parser.add_argument('--count', type=int, default=20, help='Number of top words to display')
+    parser.add_argument('--chart', type=str, help='Path to save the chart (without extension)')
+    
+    # --auto-count-words
+    parser.add_argument('--auto-count-words', type=str, help='Starting phrase for auto word counting')
+    parser.add_argument('--depth', type=int, help='Depth for auto word counting')
+    parser.add_argument('--wait', type=float, default=1.0, help='Wait time between requests in seconds')
+    
+    # Optional: local file
+    parser.add_argument('--local-file', type=str, help='Use local HTML file instead of fetching from web')
+    
+    args = parser.parse_args()
+    
+    # Handle --summary
+    if args.summary:
+        scraper = Scraper(url, args.summary, args.local_file)
+        summary = scraper.give_summary()
+        print(summary)
+    
+    # Handle --table
+    elif args.table:
+        if args.number is None:
+            print("Error: --table requires --number argument")
+            return
+        scraper = Scraper(url, args.table, args.local_file)
+        df = scraper.give_table(args.number - 1, args.first_row_is_header)
+        if df is not None:
+            print(df)
+    
+    # Handle --count-words
+    elif args.count_words:
+        scraper = Scraper(url, args.count_words, args.local_file)
+        word_count = scraper.give_count(scraper.soup, name="word-counts.json", save=True)
+        print(f"Word count saved to word-counts.json")
+        print(f"Total words: {sum(word_count.values())}")
+        print(f"Unique words: {len(word_count)}")
+    
+    # Handle --analyze-relative-word-frequency
+    elif args.analyze_relative_word_frequency:
+        scraper = Scraper(url, args.analyze_relative_word_frequency, args.local_file)
+        
+        mode_article = (args.mode == 'article')
+        chart_path = args.chart if args.chart else ""
+        top_n = args.count
+        
+        df_result = scraper.analyze_freq(article=mode_article, top_n=top_n, path=chart_path)
+        print(df_result)
+    
+    # Handle --auto-count-words
+    elif args.auto_count_words:
+        if args.depth is None:
+            print("Error: --auto-count-words requires --depth argument")
+            return
+        
+        scraper = Scraper(url, args.auto_count_words, args.local_file)
+        result = scraper.count_depth(args.depth, wait=args.wait)
+        
+        print(f"\nProcessed {len(result['counts'])} articles")
+        print(f"Depth levels: 0 to {max(result['depths'].values())}")
+        
+        # Save combined word counts
+        combined_counts = Counter()
+        for phrase, counts in result['counts'].items():
+            combined_counts.update(counts)
+        
+        with open("auto-word-counts.json", "w", encoding="utf-8") as f:
+            json.dump(dict(combined_counts), f, ensure_ascii=False, indent=2)
+        
+        print(f"Combined word counts saved to auto-word-counts.json")
+        print(f"Total words: {sum(combined_counts.values())}")
+        print(f"Unique words: {len(combined_counts)}")
+    
+    else:
+        parser.print_help()
+
+def check():
     #scraper = Scraper(url, "Team Rocket", False)
     #print(scraper.give_summary())
 
     #scraper = Scraper(url, "Type", False)
-    #scraper.give_table(1, True)
+    #print(scraper.give_table(1, True))
 
     #scraper = Scraper(url, "Team Rocket", False)
-    #print(scraper.analyze_freq())
 
-    #scraper = Scraper(url, "Pokémon Adventures volume 9", False)
+    #print(scraper.give_count(scraper.soup, save=True))
 
-    #word_count = scraper.give_count(scraper.soup)
-    pass
+    #scraper.analyze_freq(article=False)
+
+    scraper = Scraper(url, "Team Rocket", False)
+    scraper.count_depth(2)
+
+
+
 
 if __name__ == "__main__":
     main()
+    

@@ -66,7 +66,7 @@ def test_team_rocket_summary():
             print(f"FAIL: Summary should start with 'Team Rocket'")
             print(f"Actually starts with: '{summary[:20]}'")
             return False
-        print("✓ Summary starts with 'Team Rocket'")
+        print("OK: Summary starts with 'Team Rocket'")
         
         # Test 2: Check if summary ends with "outpost in the Sevii Islands."
         expected_ending = "outpost in the Sevii Islands."
@@ -74,7 +74,7 @@ def test_team_rocket_summary():
             print(f"FAIL: Summary should end with '{expected_ending}'")
             print(f"Actually ends with: '...{summary[-50:]}'")
             return False
-        print(f"✓ Summary ends with '{expected_ending}'")
+        print(f"OK: Summary ends with '{expected_ending}'")
         
         # Test 3: Check if summary contains key information
         key_phrases = [
@@ -90,7 +90,7 @@ def test_team_rocket_summary():
             if phrase not in summary:
                 print(f"FAIL: Summary should contain '{phrase}'")
                 return False
-        print(f"Summary contains all key phrases")
+        print(f"OK: Summary contains all key phrases")
         
         print()
         print("=" * 60)
